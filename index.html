@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>累進税率 限界税率 わかりやすい解説</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+<div class="max-w-3xl mx-auto px-4 py-8">
+  <header class="mb-6">
+    <h1 class="text-3xl font-bold text-cyan-300 flex items-center gap-3">
+      <span role="img" aria-label="税金">🧾</span> 累進税率 インタラクティブ解説
+    </h1>
+    <p class="text-slate-400 text-sm mt-1">所得を入力して日本の所得税をリアルタイムで可視化</p>
+  </header>
+
+  <!-- 入力 -->
+  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6 mb-6" aria-label="所得入力">
+    <div class="flex flex-col sm:flex-row gap-4 items-start sm:items-end">
+      <div class="flex-1">
+        <label for="incomeInput" class="block text-sm text-slate-400 mb-2 font-medium">課税所得（万円）</label>
+        <div class="flex items-center gap-2">
+          <input id="incomeInput" type="range" min="0" max="5000" step="10" value="600"
+            class="flex-1 accent-cyan-500" aria-label="課税所得スライダー" oninput="syncFromSlider()">
+          <input id="incomeNum" type="number" min="0" max="100000" step="10" value="600"
+            class="w-28 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-cyan-200 font-mono text-center focus:outline-none focus:ring-2 focus:ring-cyan-500"
+            aria-label="課税所得（万円）入力" oninput="syncFromNum()">
+          <span class="text-slate-500 text-sm">万円</span>
+        </div>
+        <div class="flex justify-between text-xs text-slate-700 mt-1">
+          <span>0</span><span>500</span><span>1,000</span><span>2,000</span><span>5,000万+</span>
+        </div>
+      </div>
+      <div>
+        <label class="block text-sm text-slate-400 mb-2">よくある例</label>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="setIncome(300)" class="preset-btn text-xs px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:border-cyan-600 hover:text-cyan-300 focus:outline-none focus:ring-1 focus:ring-cyan-500">300万</button>
+          <button onclick="setIncome(600)" class="preset-btn text-xs px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:border-cyan-600 hover:text-cyan-300 focus:outline-none focus:ring-1 focus:ring-cyan-500">600万</button>
+          <button onclick="setIncome(1000)" class="preset-btn text-xs px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:border-cyan-600 hover:text-cyan-300 focus:outline-none focus:ring-1 focus:ring-cyan-500">1,000万</button>
+          <button onclick="setIncome(3000)" class="preset-btn text-xs px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:border-cyan-600 hover:text-cyan-300 focus:outline-none focus:ring-1 focus:ring-cyan-500">3,000万</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- サマリカード -->
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 text-center">
+      <div class="text-xs text-slate-500 mb-1">課税所得</div>
+      <div id="cardIncome" class="text-lg font-bold text-cyan-300 font-mono">—</div>
+    </div>
+    <div class="bg-slate-900 border border-red-900/60 rounded-xl p-4 text-center">
+      <div class="text-xs text-slate-500 mb-1">所得税額</div>
+      <div id="cardTax" class="text-lg font-bold text-red-300 font-mono">—</div>
+    </div>
+    <div class="bg-slate-900 border border-yellow-900/60 rounded-xl p-4 text-center">
+      <div class="text-xs text-slate-500 mb-1">限界税率</div>
+      <div id="cardMarginal" class="text-lg font-bold text-yellow-300 font-mono">—</div>
+    </div>
+    <div class="bg-slate-900 border border-green-900/60 rounded-xl p-4 text-center">
+      <div class="text-xs text-slate-500 mb-1">平均税率</div>
+      <div id="cardAverage" class="text-lg font-bold text-green-300 font-mono">—</div>
+    </div>
+  </div>
+
+  <!-- 手取り -->
+  <div class="bg-slate-900 border border-slate-800 rounded-xl px-5 py-3 mb-6 flex items-center justify-between flex-wrap gap-2">
+    <span class="text-slate-400 text-sm">所得税控除後 概算手取り</span>
+    <span id="cardTakeHome" class="text-xl font-bold text-cyan-200 font-mono">—</span>
+    <span class="text-xs text-slate-600">※住民税・社会保険料は含まず</span>
+  </div>
+
+  <!-- 棒グラフ（税区分別） -->
+  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6 mb-6" aria-label="税区分グラフ">
+    <h2 class="text-lg font-semibold text-slate-300 mb-4">所得税の課税区分グラフ</h2>
+    <canvas id="taxChart" width="640" height="220" class="w-full" role="img" aria-label="所得税課税区分の積み上げ棒グラフ"></canvas>
+    <div id="legendArea" class="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+  </section>
+
+  <!-- 課税区分テーブル -->
+  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6 mb-6" aria-label="課税区分詳細">
+    <h2 class="text-lg font-semibold text-slate-300 mb-3">課税区分ごとの内訳</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm" role="table">
+        <thead>
+          <tr class="border-b border-slate-700 text-left text-xs text-slate-500">
+            <th class="py-2 pr-4 font-medium" scope="col">区分</th>
+            <th class="py-2 pr-4 font-medium" scope="col">所得範囲</th>
+            <th class="py-2 pr-4 text-right font-medium" scope="col">税率</th>
+            <th class="py-2 pr-4 text-right font-medium" scope="col">この区分の所得</th>
+            <th class="py-2 text-right font-medium" scope="col">この区分の税額</th>
+          </tr>
+        </thead>
+        <tbody id="bracketTable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 解説 -->
+  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6" aria-label="限界税率と平均税率の説明">
+    <h2 class="text-lg font-semibold text-slate-300 mb-4">限界税率と平均税率の違い</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div class="bg-yellow-950/30 border border-yellow-800/50 rounded-xl p-4">
+        <h3 class="font-semibold text-yellow-300 mb-2">⚠️ 限界税率（Marginal Rate）</h3>
+        <p class="text-slate-300 text-sm leading-relaxed">「今より <strong class="text-yellow-200">1万円多く</strong>稼いだ場合にかかる税率」です。所得が高い区分ほど高くなりますが、<strong class="text-yellow-200">その区分の所得のみ</strong>に適用されます。</p>
+        <div id="marginalExample" class="mt-3 text-xs bg-yellow-900/30 rounded-lg px-3 py-2 text-yellow-200"></div>
+      </div>
+      <div class="bg-green-950/30 border border-green-800/50 rounded-xl p-4">
+        <h3 class="font-semibold text-green-300 mb-2">✅ 平均税率（Effective Rate）</h3>
+        <p class="text-slate-300 text-sm leading-relaxed">「所得税合計 ÷ 課税所得」で計算した<strong class="text-green-200">実質的な負担率</strong>です。累進課税のため、限界税率より必ず低くなります。</p>
+        <div id="averageExample" class="mt-3 text-xs bg-green-900/30 rounded-lg px-3 py-2 text-green-200"></div>
+      </div>
+    </div>
+    <div class="mt-4 bg-slate-800/60 rounded-xl p-4 text-sm text-slate-400">
+      <p>💡 <strong class="text-slate-200">よくある誤解</strong>：「年収が上がって税率が高い区分に入ると、全所得に高い税率がかかる」は<strong class="text-red-300">誤りです</strong>。高い税率は<strong class="text-cyan-200">その区分を超えた部分のみ</strong>に適用されます。</p>
+    </div>
+  </section>
+
+  <footer class="mt-6 text-center text-xs text-slate-700">
+    ※ 2024年現在の日本の所得税率（復興特別所得税除く）。概算のため実際の税額とは異なる場合があります。
+  </footer>
+</div>
+
+<script>
+// 日本の所得税率表（課税所得・万円）
+const BRACKETS = [
+  {limit: 195,  rate: 0.05,  deduction: 0,      color: '#06b6d4', label: '5%帯'},
+  {limit: 330,  rate: 0.10,  deduction: 9.75,   color: '#3b82f6', label: '10%帯'},
+  {limit: 695,  rate: 0.20,  deduction: 42.75,  color: '#8b5cf6', label: '20%帯'},
+  {limit: 900,  rate: 0.23,  deduction: 63.6,   color: '#a855f7', label: '23%帯'},
+  {limit: 1800, rate: 0.33,  deduction: 153.6,  color: '#ec4899', label: '33%帯'},
+  {limit: 4000, rate: 0.40,  deduction: 279.6,  color: '#f97316', label: '40%帯'},
+  {limit: Infinity, rate: 0.45, deduction: 479.6, color: '#ef4444', label: '45%帯'},
+];
+
+function calcTax(income) {
+  // income in 万円
+  for (const b of BRACKETS) {
+    if (income <= b.limit) {
+      return income * b.rate - b.deduction;
+    }
+  }
+  return income * 0.45 - 479.6;
+}
+
+function getMarginalRate(income) {
+  for (const b of BRACKETS) {
+    if (income <= b.limit) return b.rate;
+  }
+  return 0.45;
+}
+
+function calcBracketBreakdown(income) {
+  const result = [];
+  let prev = 0;
+  for (const b of BRACKETS) {
+    const top = Math.min(income, b.limit);
+    if (top <= prev) break;
+    const portion = top - prev;
+    const tax = portion * b.rate;
+    result.push({...b, prev, top, portion, tax, active: income > prev});
+    prev = b.limit;
+    if (income <= b.limit) break;
+  }
+  return result;
+}
+
+function fmt(v) {
+  // v in 万円
+  if (v >= 10000) return `${(v/10000).toFixed(2)}億円`;
+  if (v >= 1000) return `${(v/10000).toFixed(2)}億円`;
+  return `${v.toFixed(1)}万円`;
+}
+function fmtW(v) {
+  return v.toLocaleString('ja-JP', {maximumFractionDigits:1}) + '万円';
+}
+
+function update(income) {
+  if (isNaN(income) || income < 0) income = 0;
+  const tax = Math.max(0, calcTax(income));
+  const marginal = getMarginalRate(income);
+  const avgRate = income > 0 ? tax / income : 0;
+  const takeHome = income - tax;
+  const breakdown = calcBracketBreakdown(income);
+
+  document.getElementById('cardIncome').textContent = fmtW(income);
+  document.getElementById('cardTax').textContent = fmtW(tax);
+  document.getElementById('cardMarginal').textContent = (marginal*100).toFixed(0) + '%';
+  document.getElementById('cardAverage').textContent = (avgRate*100).toFixed(1) + '%';
+  document.getElementById('cardTakeHome').textContent = `約 ${fmtW(takeHome)}`;
+
+  document.getElementById('marginalExample').textContent =
+    `現在の限界税率: ${(marginal*100).toFixed(0)}% → 1万円増やすと +${(marginal*10000).toFixed(0)}円の追加税負担`;
+  document.getElementById('averageExample').textContent =
+    `平均税率: ${(avgRate*100).toFixed(1)}% = 税額${tax.toFixed(1)}万円 ÷ 所得${income}万円`;
+
+  renderChart(income, tax, breakdown);
+  renderTable(income, tax, breakdown);
+  renderLegend(breakdown);
+}
+
+function renderChart(income, totalTax, breakdown) {
+  const canvas = document.getElementById('taxChart');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0,0,W,H);
+
+  if (income <= 0) return;
+
+  const paddingLeft = 60, paddingBottom = 40, paddingRight = 20, paddingTop = 20;
+  const chartW = W - paddingLeft - paddingRight;
+  const chartH = H - paddingBottom - paddingTop;
+
+  // Draw income bar (background)
+  const maxIncome = Math.max(income * 1.1, 100);
+  const barW = Math.min(chartW * 0.4, 80);
+  const barX = paddingLeft + chartW * 0.2;
+
+  // Income breakdown bar
+  let yOffset = paddingTop + chartH;
+  breakdown.forEach(b => {
+    const portH = (b.portion / maxIncome) * chartH;
+    yOffset -= portH;
+    ctx.fillStyle = b.color + '80';
+    ctx.fillRect(barX, yOffset, barW, portH);
+    ctx.strokeStyle = b.color;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(barX, yOffset, barW, portH);
+  });
+
+  // Tax bar
+  const taxBarX = paddingLeft + chartW * 0.65;
+  const taxBarH = (totalTax / maxIncome) * chartH;
+  const taxBarY = paddingTop + chartH - taxBarH;
+
+  // Gradient tax bar
+  let taxY = paddingTop + chartH;
+  breakdown.forEach(b => {
+    const taxH = (b.tax / maxIncome) * chartH;
+    taxY -= taxH;
+    ctx.fillStyle = b.color;
+    ctx.fillRect(taxBarX, taxY, barW, taxH);
+  });
+
+  // Axis
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(paddingLeft, paddingTop); ctx.lineTo(paddingLeft, paddingTop+chartH); ctx.lineTo(W-paddingRight, paddingTop+chartH); ctx.stroke();
+
+  // Y axis labels
+  ctx.fillStyle = '#64748b'; ctx.font = '11px sans-serif'; ctx.textAlign='right';
+  [0,0.25,0.5,0.75,1.0].forEach(r => {
+    const y = paddingTop + chartH - r*chartH;
+    const val = r*maxIncome;
+    ctx.fillText(val>=1000?(val/1000).toFixed(0)+'千':val.toFixed(0)+'万', paddingLeft-5, y+4);
+    ctx.strokeStyle='#1e293b'; ctx.beginPath(); ctx.moveTo(paddingLeft,y); ctx.lineTo(W-paddingRight,y); ctx.stroke();
+  });
+
+  // Bar labels
+  ctx.fillStyle = '#94a3b8'; ctx.font = '12px sans-serif'; ctx.textAlign='center';
+  ctx.fillText('課税所得', barX + barW/2, paddingTop + chartH + 20);
+  ctx.fillText('所得税額', taxBarX + barW/2, paddingTop + chartH + 20);
+
+  // Arrow and takeHome annotation
+  ctx.fillStyle = '#22d3ee';
+  ctx.fillText(`税: ${totalTax.toFixed(1)}万`, taxBarX + barW/2, taxBarY - 6);
+}
+
+function renderTable(income, totalTax, breakdown) {
+  const tbody = document.getElementById('bracketTable');
+  tbody.innerHTML = breakdown.map((b, i) => {
+    const isActive = b.active;
+    const isCurrent = income > (i>0?breakdown[i-1].top:0) && income <= b.limit;
+    const rowBg = isCurrent ? 'bg-cyan-950/30' : '';
+    const rateTxt = isCurrent ? `<span class="font-bold text-yellow-300">${(b.rate*100).toFixed(0)}%</span><span class="text-xs text-yellow-600 ml-1">← 限界税率</span>` : `${(b.rate*100).toFixed(0)}%`;
+    const rangeStr = i===0 ? `0〜${b.limit}万円` : `${breakdown[i-1]?.top}〜${b.limit===Infinity?'∞':b.limit+'万円'}`;
+    return `<tr class="border-b border-slate-800 ${rowBg}">
+      <td class="py-2 pr-4">
+        <span class="inline-block w-3 h-3 rounded-sm mr-1.5 align-middle" style="background:${b.color}"></span>
+        <span class="${isActive?'text-slate-200':'text-slate-600'}">${b.label}</span>
+      </td>
+      <td class="py-2 pr-4 font-mono text-xs ${isActive?'text-slate-300':'text-slate-600'}">${rangeStr}</td>
+      <td class="py-2 pr-4 text-right">${rateTxt}</td>
+      <td class="py-2 pr-4 text-right font-mono text-xs ${isActive?'text-slate-200':'text-slate-600'}">${isActive?b.portion.toFixed(1)+'万円':'—'}</td>
+      <td class="py-2 text-right font-mono text-xs ${isActive?'text-red-300':'text-slate-600'}">${isActive?b.tax.toFixed(2)+'万円':'—'}</td>
+    </tr>`;
+  }).join('');
+}
+
+function renderLegend(breakdown) {
+  document.getElementById('legendArea').innerHTML = breakdown.map(b =>
+    `<div class="flex items-center gap-1.5 text-xs text-slate-400">
+      <span class="inline-block w-3 h-3 rounded-sm flex-shrink-0" style="background:${b.color}"></span>
+      <span>${b.label}</span>
+    </div>`).join('');
+}
+
+function setIncome(v) {
+  document.getElementById('incomeNum').value = v;
+  document.getElementById('incomeInput').value = Math.min(v, 5000);
+  update(v);
+}
+
+function syncFromSlider() {
+  const v = parseInt(document.getElementById('incomeInput').value);
+  document.getElementById('incomeNum').value = v;
+  update(v);
+}
+
+function syncFromNum() {
+  const v = parseInt(document.getElementById('incomeNum').value) || 0;
+  document.getElementById('incomeInput').value = Math.min(v, 5000);
+  update(v);
+}
+
+update(600);
+document.getElementById('incomeInput').addEventListener('input', () => {
+  const v = parseInt(document.getElementById('incomeInput').value);
+  document.getElementById('incomeNum').value = v;
+  update(v);
+});
+document.getElementById('incomeNum').addEventListener('input', () => {
+  const v = parseInt(document.getElementById('incomeNum').value)||0;
+  document.getElementById('incomeInput').value = Math.min(v,5000);
+  update(v);
+});
+</script>
+</body>
+</html>
